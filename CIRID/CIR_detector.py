@@ -1,7 +1,7 @@
 import pandas as pd
 import numpy as np
 import matplotlib
-#matplotlib.use('TkAgg')
+matplotlib.use('Agg')
 from matplotlib.dates import DateFormatter
 import keyword
 
@@ -429,7 +429,7 @@ def plot_identified_CIR(filtered_df):
     plt.savefig('CIR.png')
     plt.show()
 
-from CIRESA.utils import spacecraft_ID
+from CIRID.utils import spacecraft_ID
 def save_to_CIR_data_base(CIR):
 
     spacecraft = spacecraft_ID(CIR)
@@ -442,7 +442,7 @@ def save_to_CIR_data_base(CIR):
                    '.parquet')
 
 def load_CIR(month, concat=False):
-    from CIRESA import filefinder
+    from CIRID import filefinder
 
     root_dir = 'CIR_Database'
 

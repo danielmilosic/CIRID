@@ -2,7 +2,7 @@ import sys
 import os
 import warnings
 from erfa import ErfaWarning
-from astropy.utils.exceptions import ErfaWarning
+#from astropy.utils.exceptions import ErfaWarning
 import pandas as pd
 import logging
 

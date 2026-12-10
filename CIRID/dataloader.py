@@ -5,7 +5,7 @@ import requests
 from CIRID.utils import spacecraft_ID
 
 PRIMARY_BASE = Path(r'./reduced_data')
-SECONDARY_BASE = Path(r'C:/Users/14milosi/DRaD/reduced_data')
+SECONDARY_BASE = Path(r'/home/dmilosic2/python_workspaces/DRaD/DRaD/reduced_data')
 GITHUB_BASE = "https://raw.githubusercontent.com/danielmilosic/DRaD/master/reduced_data"
 
 def load(spacecraft, timerange, cadence=None):
@@ -46,15 +46,13 @@ def load(spacecraft, timerange, cadence=None):
         return pd.DataFrame()
 
     df_all = pd.concat(dfs)
-    #df_all['timestamp'] = pd.to_datetime(df_all['timestamp'])
-    #df_all.set_index('timestamp', inplace=True)
-    #df_all = df_all.sort_index()
+    df_all = df_all.sort_index()
     df_all = df_all[start_date:end_date]
 
     if cadence:
         df_all = df_all.resample(cadence).mean()
 
-    return df_all.reset_index()
+    return df_all
 
 def normalize_timerange(timerange):
     """
