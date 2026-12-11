@@ -42,21 +42,38 @@ def _scatter(gl=None, **kw):
 PICK_COLS = ['V', 'N', 'T', 'B', 'B_R', 'S_P']   # column used by the invisible
                                                         # "picker" trace in each panel
 
+# ---------------------------------------------------------------------------
+# ColorScheme -- the single place that defines every colour
+# ---------------------------------------------------------------------------
+REGION_COLOR = {'slow': 'red',            # perturbed slow wind      (fw -> si)
+                'fast': 'gold',           # perturbed fast wind      (si -> bw)
+                'unperturbed': 'gray'}    # unperturbed fast wind    (bw -> te)
+REGION_LABEL = {'slow': 'perturbed slow wind', 'fast': 'perturbed fast wind',
+                'unperturbed': 'unperturbed fast wind'}
+REGIONS = [('slow', 'fw', 'si'), ('fast', 'si', 'bw'), ('unperturbed', 'bw', 'te')]
+
+# Other structures. HCS / CME / PR are shown only in the two B panels, on top of the regions.
+STRUCT_COLOR = {'HCS': 'magenta', 'CME': 'blue', 'PR': 'darkblue', 'CIR': 'dimgray'}
+B_STRUCTS = ('HCS', 'CME', 'PR')
+B_PANEL_ROWS = (4, 5)
+N_PANEL_ROW = 2                      # the panel that carries the uncertainty whiskers
+
 # key, label, line colour, Interface code
 BOUNDS = [
     ('si', 'Stream Interface', 'black', 2),
-    ('fw', 'Forward Wave', 'red', 1),
-    ('bw', 'Back Wave', 'red', 3),
-    ('te', 'Trailing Edge', 'orange', 4),
+    ('fw', 'Forward Wave', 'black', 1),
+    ('bw', 'Back Wave', 'black', 3),
+    ('te', 'Trailing Edge', 'black', 4),
 ]
 BOUND_COLOR = {k: c for k, _, c, _ in BOUNDS}
 
-# Other structures that can be marked with a time range
-STRUCT_ORDER = ['HCS', 'CME', 'CIR']
-STRUCT_LABEL = {'HCS': 'Heliospheric Current Sheet (HCS)',
+# Other structures that can be marked with a time range. The order is the order in which
+# they are asked for: CIR 1, CIR 2, ..., then HCS 1, ..., CME 1, ..., PR 1, ...
+STRUCT_ORDER = ['CIR', 'HCS', 'CME', 'PR']
+STRUCT_LABEL = {'CIR': 'other CIR',
+                'HCS': 'Heliospheric Current Sheet (HCS)',
                 'CME': 'Coronal Mass Ejection (CME)',
-                'CIR': 'other CIR'}
-STRUCT_COLOR = {'HCS': 'purple', 'CME': 'teal', 'CIR': 'steelblue'}
+                'PR': 'Polarity Reversal (PR)'}
 
 
 try:                       # several legends in one figure need plotly >= 5.15
@@ -120,9 +137,10 @@ def build_figure(df, pickers=True, title=None, max_points=6000, max_pickers=1000
                 row=row, col=1)
 
     fig.update_layout(
-        height=900, margin=dict(l=70, r=20, t=40, b=40),
-        template='simple_white', hovermode='x',
-        title=title)
+        height=900, margin=dict(l=70, r=20, t=60, b=40),
+        template='simple_white', hovermode='x')
+    if title:
+        fig.update_layout(title=dict(text=title, x=0.01, y=0.985, yanchor='top'))
     if _MULTI_LEGEND:          # the legends of the two B panels sit inside those panels
         for lg, row in (('legend2', 4), ('legend3', 5)):
             top = fig.get_subplot(row, 1).yaxis.domain[1]
@@ -147,6 +165,48 @@ def _vrect(t0, t1, color, opacity, outline=False):
                 line=line, layer='below')
 
 
+def _vbox(t0, t1, color='gray'):
+    """Outline only (no fill): marks a time range without colouring it."""
+    return dict(type='rect', xref='x', yref='paper', x0=str(t0), x1=str(t1), y0=0, y1=1,
+                fillcolor='rgba(0,0,0,0)', line=dict(color=color, width=1, dash='dot'),
+                layer='below')
+
+
+def struct_shapes(name, rng, opacity=0.5, outline=False):
+    """HCS / CME / PR range: drawn in the two B panels only (not across the whole figure).
+    Append these after the region shapes so that they end up on top of them."""
+    return [dict(_vrect(*rng, STRUCT_COLOR[name], opacity, outline),
+                 yref=f'y{r} domain', y0=0, y1=1) for r in B_PANEL_ROWS]
+
+
+def region_shapes(bd, opacity=0.35):
+    """The three coloured regions of one CIR; bd = {'fw','si','bw','te': Timestamp}."""
+    return [_vrect(bd[a], bd[z], REGION_COLOR[r], opacity) for r, a, z in REGIONS]
+
+
+def whisker_shapes(df, t, rng, row=N_PANEL_ROW, col='N'):
+    """Uncertainty of a boundary as a horizontal whisker (with end caps) in the N panel,
+    drawn at the N value of the boundary. No colour is used for uncertainties."""
+    t0, t1 = rng
+    n = df[col]
+    i = df.index.get_indexer([pd.Timestamp(t)], method='nearest')[0]
+    y = n.iloc[i]
+    if not np.isfinite(y):
+        y = n.median()
+    span = n.max() - n.min()
+    cap = 0.03 * span if np.isfinite(span) and span > 0 else 0.05 * (abs(y) or 1.0)
+    xref = 'x' if row == 1 else f'x{row}'
+    yref = 'y' if row == 1 else f'y{row}'
+    ln = dict(color='black', width=2)
+    return [dict(type='line', xref=xref, yref=yref, x0=str(t0), x1=str(t1), y0=y, y1=y, line=ln),
+            dict(type='line', xref=xref, yref=yref, x0=str(t0), x1=str(t0), y0=y - cap, y1=y + cap, line=ln),
+            dict(type='line', xref=xref, yref=yref, x0=str(t1), x1=str(t1), y0=y - cap, y1=y + cap, line=ln)]
+
+
+def bound_label(t, text):
+    """Small label ('FW', 'SI', ...) above a boundary line (the boundaries are all black)."""
+    return dict(x=str(t), y=1, xref='x', yref='paper', text=text, showarrow=False,
+                yanchor='bottom', font=dict(size=10))
 
 
 def plot_identified(df, cir_bounds, structures=None, uncertainties=None, title=None,
@@ -154,21 +214,26 @@ def plot_identified(df, cir_bounds, structures=None, uncertainties=None, title=N
     """Data + identified CIRs / structures.
 
     cir_bounds    list of {'fw','si','bw','te': Timestamp}, one per CIR
-    structures    {'HCS'|'CME'|'CIR': [(t0, t1), ...]}
-    uncertainties optional list (one per CIR) of {'fw','si','bw','te': (t0, t1)}
+    structures    {'HCS'|'CME'|'PR': [(t0, t1), ...]}  ('CIR' entries are ignored: the CIR
+                  regions are coloured through cir_bounds)
+    uncertainties optional list (one per CIR) of {'fw','si','bw','te': (t0, t1)}; drawn as
+                  whiskers in the N panel
     widget        True -> go.FigureWidget (needed inside the interactive tool)"""
     fig = build_figure(df, pickers=False, title=title)
 
-    shapes = [_vrect(*rng, STRUCT_COLOR[name], 0.25)
-              for name, rngs in (structures or {}).items() for rng in rngs]
+    shapes, annotations = [], []
     for i, bd in enumerate(cir_bounds):
-        fw, si, bw, te = bd['fw'], bd['si'], bd['bw'], bd['te']
-        shapes += [_vrect(fw, si, 'orange', 0.35), _vrect(si, bw, 'red', 0.35),
-                   _vrect(bw, te, 'grey', 0.35)]
+        shapes += region_shapes(bd)
+        for b, *_ in BOUNDS:
+            shapes.append(_vline(bd[b], BOUND_COLOR[b]))
+            annotations.append(bound_label(bd[b], b.upper() + (str(i + 1) if len(cir_bounds) > 1 else '')))
         if uncertainties:
-            shapes += [_vrect(*rng, BOUND_COLOR[b], 0.3) for b, rng in uncertainties[i].items()]
-        shapes += [_vline(fw, 'red'), _vline(si, 'black'), _vline(bw, 'red'), _vline(te, 'orange')]
-    fig.update_layout(shapes=shapes, dragmode='zoom')
+            for b, rng in uncertainties[i].items():
+                shapes += whisker_shapes(df, bd[b], rng)
+    for name in B_STRUCTS:                       # last: always on top of the region colours
+        for rng in (structures or {}).get(name, []):
+            shapes += struct_shapes(name, rng)
+    fig.update_layout(shapes=shapes, annotations=annotations, dragmode='zoom')
     if widget:
         fig = go.FigureWidget(fig)
     if html_path:
@@ -192,7 +257,7 @@ def plot_identified_CIR(CIR, bounds=None, structures=None, show=False, html_path
             bounds[k] = hit[0]
     if structures is None:  # recover from the HCS / CME flag columns
         structures = {}
-        for name in ('HCS', 'CME'):
+        for name in B_STRUCTS:
             if name in CIR:
                 for k in sorted(set(CIR[name].unique()) - {0}):
                     idx = CIR.index[CIR[name] == k]

@@ -1,0 +1,24 @@
+{
+  "spacecraft": "OMNI",
+  "spacecraft_id": 6,
+  "event_type": "complex",
+  "other_structures": {"HCS": 1},
+  "interval": {"start": "2016-08-28T07:46:30.743800", "end": "2016-09-13T08:31:44.132200"},
+  "CIRs": [
+    {
+      "name": "CIR 1",
+      "time_range": {"start": "2016-08-29T15:00:00", "end": "2016-09-11T17:06:00"},
+      "boundaries": {
+        "forward_wave": {"time": "2016-08-29T15:00:00", "uncertainty_start": "2016-08-29T14:54:00", "uncertainty_end": "2016-08-29T15:06:00"},
+        "stream_interface": {"time": "2016-08-29T23:24:00", "uncertainty_start": "2016-08-29T23:18:00", "uncertainty_end": "2016-08-29T23:30:00"},
+        "back_wave": {"time": "2016-09-01T11:00:00", "uncertainty_start": "2016-09-01T10:54:00", "uncertainty_end": "2016-09-01T16:54:00"},
+        "trailing_edge": {"time": "2016-09-10T11:12:00", "uncertainty_start": "2016-09-10T11:06:00", "uncertainty_end": "2016-09-10T11:18:00"}
+      }
+    }
+  ],
+  "structures": {
+    "HCS": [
+      {"start": "2016-08-29T10:18:00", "end": "2016-08-29T13:24:00"}
+    ]
+  }
+}

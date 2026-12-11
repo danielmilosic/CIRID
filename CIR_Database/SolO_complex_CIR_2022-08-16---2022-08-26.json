@@ -1,0 +1,29 @@
+{
+  "spacecraft": "SolO",
+  "spacecraft_id": 2,
+  "event_type": "complex",
+  "other_structures": {"CIR": 1},
+  "interval": {"start": "2022-08-16T08:25:25.827800", "end": "2022-08-27T11:02:46.887400"},
+  "CIRs": [
+    {
+      "name": "CIR 1",
+      "time_range": {"start": "2022-08-16T16:00:00", "end": "2022-08-20T22:36:00"},
+      "boundaries": {
+        "forward_wave": {"time": "2022-08-17T02:24:00", "uncertainty_start": "2022-08-17T02:18:00", "uncertainty_end": "2022-08-17T02:30:00"},
+        "stream_interface": {"time": "2022-08-17T14:00:00", "uncertainty_start": "2022-08-17T13:54:00", "uncertainty_end": "2022-08-17T14:06:00"},
+        "back_wave": {"time": "2022-08-18T02:48:00", "uncertainty_start": "2022-08-18T02:42:00", "uncertainty_end": "2022-08-18T02:54:00"},
+        "trailing_edge": {"time": "2022-08-20T22:36:00", "uncertainty_start": "2022-08-20T22:30:00", "uncertainty_end": "2022-08-20T22:42:00"}
+      }
+    },
+    {
+      "name": "CIR 2",
+      "time_range": {"start": "2022-08-20T22:36:00", "end": "2022-08-26T10:48:00"},
+      "boundaries": {
+        "forward_wave": {"time": "2022-08-20T22:36:00", "uncertainty_start": "2022-08-20T22:30:00", "uncertainty_end": "2022-08-20T22:42:00"},
+        "stream_interface": {"time": "2022-08-20T23:36:00", "uncertainty_start": "2022-08-20T23:30:00", "uncertainty_end": "2022-08-20T23:42:00"},
+        "back_wave": {"time": "2022-08-20T23:36:00", "uncertainty_start": "2022-08-20T23:30:00", "uncertainty_end": "2022-08-20T23:42:00"},
+        "trailing_edge": {"time": "2022-08-26T09:54:00", "uncertainty_start": "2022-08-26T09:48:00", "uncertainty_end": "2022-08-26T10:00:00"}
+      }
+    }
+  ]
+}

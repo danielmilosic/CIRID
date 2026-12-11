@@ -4,7 +4,7 @@ and plot them. No interactive widgets are needed here.
 
     from CIR_events import load_event, events_to_dataframe, load_event_data, plot_event
 
-    e    = load_event('CIR_Database/STEREO-A_complex_HCS_2022-06-06---2022-06-14.json')
+    e    = load_event('CIR_Database/2022-06-06---2022-06-14_STEREO-A_complex_HCS.json')
     data = load_event_data(e)                # spacecraft data around the event (CIRID.dataloader)
     fig  = plot_event('CIR_Database/....json')   # loads the data itself unless data=... is given
     fig.show()

@@ -1,0 +1,24 @@
+{
+  "spacecraft": "SolO",
+  "spacecraft_id": 2,
+  "event_type": "complex",
+  "other_structures": {"HCS": 1},
+  "interval": {"start": "2022-09-12T12:26:13.509900", "end": "2022-09-19T01:59:12.317900"},
+  "CIRs": [
+    {
+      "name": "CIR 1",
+      "time_range": {"start": "2022-09-13T06:36:00", "end": "2022-09-18T20:54:00"},
+      "boundaries": {
+        "forward_wave": {"time": "2022-09-13T17:24:00", "uncertainty_start": "2022-09-13T17:18:00", "uncertainty_end": "2022-09-13T17:30:00"},
+        "stream_interface": {"time": "2022-09-14T06:30:00", "uncertainty_start": "2022-09-14T06:24:00", "uncertainty_end": "2022-09-14T06:36:00"},
+        "back_wave": {"time": "2022-09-14T16:06:00", "uncertainty_start": "2022-09-14T16:00:00", "uncertainty_end": "2022-09-14T16:12:00"},
+        "trailing_edge": {"time": "2022-09-18T06:54:00", "uncertainty_start": "2022-09-18T06:48:00", "uncertainty_end": "2022-09-18T07:00:00"}
+      }
+    }
+  ],
+  "structures": {
+    "HCS": [
+      {"start": "2022-09-14T04:30:00", "end": "2022-09-14T07:30:00"}
+    ]
+  }
+}

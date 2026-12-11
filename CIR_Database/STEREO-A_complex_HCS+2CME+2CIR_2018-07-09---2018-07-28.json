@@ -1,0 +1,48 @@
+{
+  "spacecraft": "STEREO-A",
+  "spacecraft_id": 4,
+  "event_type": "complex",
+  "other_structures": {"HCS": 1, "CME": 2, "CIR": 2},
+  "interval": {"start": "2018-07-08T19:26:16.859500", "end": "2018-07-28T18:33:55.041300"},
+  "CIRs": [
+    {
+      "name": "CIR 1",
+      "time_range": {"start": "2018-07-09T03:24:00", "end": "2018-07-15T17:48:00"},
+      "boundaries": {
+        "forward_wave": {"time": "2018-07-09T06:36:00", "uncertainty_start": "2018-07-09T06:30:00", "uncertainty_end": "2018-07-09T06:42:00"},
+        "stream_interface": {"time": "2018-07-09T14:54:00", "uncertainty_start": "2018-07-09T14:48:00", "uncertainty_end": "2018-07-09T15:00:00"},
+        "back_wave": {"time": "2018-07-12T13:48:00", "uncertainty_start": "2018-07-12T12:12:00", "uncertainty_end": "2018-07-13T04:48:00"},
+        "trailing_edge": {"time": "2018-07-14T16:48:00", "uncertainty_start": "2018-07-14T16:42:00", "uncertainty_end": "2018-07-14T16:54:00"}
+      }
+    },
+    {
+      "name": "CIR 2",
+      "time_range": {"start": "2018-07-14T19:36:00", "end": "2018-07-20T11:48:00"},
+      "boundaries": {
+        "forward_wave": {"time": "2018-07-15T00:18:00", "uncertainty_start": "2018-07-15T00:12:00", "uncertainty_end": "2018-07-15T00:24:00"},
+        "stream_interface": {"time": "2018-07-15T14:30:00", "uncertainty_start": "2018-07-15T14:24:00", "uncertainty_end": "2018-07-15T14:36:00"},
+        "back_wave": {"time": "2018-07-16T11:12:00", "uncertainty_start": "2018-07-16T11:06:00", "uncertainty_end": "2018-07-16T11:18:00"},
+        "trailing_edge": {"time": "2018-07-20T11:48:00", "uncertainty_start": "2018-07-20T11:42:00", "uncertainty_end": "2018-07-20T11:54:00"}
+      }
+    },
+    {
+      "name": "CIR 3",
+      "time_range": {"start": "2018-07-20T12:36:00", "end": "2018-07-28T07:24:00"},
+      "boundaries": {
+        "forward_wave": {"time": "2018-07-20T13:06:00", "uncertainty_start": "2018-07-20T13:00:00", "uncertainty_end": "2018-07-20T13:12:00"},
+        "stream_interface": {"time": "2018-07-20T15:42:00", "uncertainty_start": "2018-07-20T15:36:00", "uncertainty_end": "2018-07-20T15:48:00"},
+        "back_wave": {"time": "2018-07-21T08:48:00", "uncertainty_start": "2018-07-21T08:42:00", "uncertainty_end": "2018-07-21T08:54:00"},
+        "trailing_edge": {"time": "2018-07-27T06:30:00", "uncertainty_start": "2018-07-27T06:06:00", "uncertainty_end": "2018-07-27T20:30:00"}
+      }
+    }
+  ],
+  "structures": {
+    "HCS": [
+      {"start": "2018-07-15T12:48:00", "end": "2018-07-15T15:24:00"}
+    ],
+    "CME": [
+      {"start": "2018-07-09T10:00:00", "end": "2018-07-10T17:48:00"},
+      {"start": "2018-07-10T17:48:00", "end": "2018-07-12T05:48:00"}
+    ]
+  }
+}

@@ -11,7 +11,7 @@ events), CIR_detector_plotly.py (this file: the interactive tool).
     # ... click / drag in the figure; at the end you are asked whether to save ...
 
     sel.CIR / sel.CIRs       the CIR DataFrame(s)
-    sel.structures           {'HCS': [(t0, t1), ...], 'CME': [...]}
+    sel.structures           {'HCS': [(t0, t1), ...], 'CME': [...], 'PR': [...]}
     sel.cir_ranges           time range given for each CIR (only if other structures exist)
     sel.save()               write the labelled timestamps to CIR_Database/*.json
 """
@@ -31,13 +31,15 @@ from IPython.display import display
 try:                                  # inside the CIRID package
     from .CIR_plotting import (N_PANELS, BOUNDS, BOUND_COLOR, STRUCT_ORDER, STRUCT_LABEL,
                                STRUCT_COLOR, build_figure, plot_identified, plot_identified_CIR,
-                               _vline, _vrect, _to_ts)
+                               _vline, _vrect, _vbox, _to_ts, struct_shapes, whisker_shapes,
+                               bound_label, B_STRUCTS)
     from .CIR_events import (save_event, save_to_CIR_data_base, load_event, load_event_data,
                              plot_event, events_to_dataframe, load_CIR, _BOUND_ORDER, _BOUND_NAMES)
 except ImportError:                   # the three files in one folder
     from CIR_plotting import (N_PANELS, BOUNDS, BOUND_COLOR, STRUCT_ORDER, STRUCT_LABEL,
                               STRUCT_COLOR, build_figure, plot_identified, plot_identified_CIR,
-                              _vline, _vrect, _to_ts)
+                              _vline, _vrect, _vbox, _to_ts, struct_shapes, whisker_shapes,
+                              bound_label, B_STRUCTS)
     from CIR_events import (save_event, save_to_CIR_data_base, load_event, load_event_data,
                             plot_event, events_to_dataframe, load_CIR, _BOUND_ORDER, _BOUND_NAMES)
 
@@ -123,7 +125,7 @@ def _prefix(cir):
 
 
 def _struct_ranges(picks):
-    """{'HCS': [(t0, t1), ...], 'CME': [...], 'CIR': [...]} from the accepted picks.
+    """{'CIR': [...], 'HCS': [(t0, t1), ...], 'CME': [...], 'PR': [...]} from the accepted picks.
     ('CIR_0' is the range of the first CIR, 'CIR_1', 'CIR_2', ... those of the others.)"""
     out = {}
     for name in STRUCT_ORDER:
@@ -165,10 +167,10 @@ class CIRSelector:
 
     Flow
       1. interval      drag a box around the time interval of interest
-      2. structures    "Is there another structure?"  Press HCS+ / CME+ / CIR+ once per
+      2. structures    "Is there another structure?"  Press CIR+ / HCS+ / CME+ / PR+ once per
                        structure (the number shows the count; none is fine) and press Accept
-      3. if there is any other structure: drag the time range of the first CIR, then
-         of every other structure, one by one
+      3. if there is any other structure: drag the time range of the first CIR, then of
+         CIR 2, CIR 3, ..., then HCS 1, HCS 2, ..., CME 1, ..., PR 1, ... one by one
       4. SI, FW, BW, TE of the first CIR (point + uncertainty range each)
       5. the same SI/FW/BW/TE steps for each additional CIR; the suggestions of every CIR
          are computed inside the time range you gave for it
@@ -182,7 +184,7 @@ class CIRSelector:
     Nothing is committed until 'Accept' is pressed.
 
     Results: .CIR (first CIR), .CIRs (list of all CIRs), .CIR2 (second CIR or None),
-             .structures ({'HCS': [(t0, t1), ...], 'CME': [...]}), .cir_ranges,
+             .structures ({'HCS': [(t0, t1), ...], 'CME': [...], 'PR': [...]}), .cir_ranges,
              .event (the record that gets saved), .event_filename
     """
 
@@ -252,9 +254,9 @@ class CIRSelector:
         display(self.box)
 
     def _render(self):
-        buttons = widgets.HBox([self.btn_accept, *self.groups.values(), self.btn_save, self.btn_nosave,
-                                self.btn_undo, self.btn_restart])
-        self.box.children = (self.label, buttons, self.fig)
+        row1 = widgets.HBox([self.btn_accept, *self.groups.values(), self.btn_save, self.btn_nosave])
+        row2 = widgets.HBox([self.btn_undo, self.btn_restart])
+        self.box.children = (self.label, row1, row2, self.fig)
 
     def _set_count(self, name, n):
         self.counts[name] = max(0, min(MAX_PER_STRUCT, n))
@@ -361,26 +363,39 @@ class CIRSelector:
             return {}
 
     # ---------- drawing ----------
+    @staticmethod
+    def _range_shapes(st, rng, outline=False):
+        """Shapes for a not-yet-accepted range. HCS / CME / PR: in the B panels with their
+        colour; everything else (interval, CIR range, uncertainty): neutral grey."""
+        if st.struct in B_STRUCTS:
+            return struct_shapes(st.struct, rng, 0.35, outline)
+        return [_vrect(*rng, 'gray', 0.25, outline=outline)]
+
     def _draw(self, light=False):
         st = self._cur()
         kind = st.kind if st else None
         self.btn_save.layout.display = self.btn_nosave.layout.display = 'none'
         for g in self.groups.values():
             g.layout.display = '' if kind == 'question' else 'none'
-        shapes = []
+        shapes, annotations, on_top = [], [], []
 
-        # accepted structure ranges
-        for name, ranges in _struct_ranges(self.picks).items():
-            for rng in ranges:
-                shapes.append(_vrect(*rng, STRUCT_COLOR[name], 0.2))
-        # accepted boundaries and uncertainty ranges of all CIRs
+        # accepted boundaries, their uncertainty whiskers (N panel) and labels, all CIRs
         for cir in range(1, MAX_PER_STRUCT + 2):
             pre = _prefix(cir)
             for b, _, color, _ in BOUNDS:
                 if pre + b in self.picks:
                     shapes.append(_vline(self.picks[pre + b], color))
-                if pre + b + '_unc' in self.picks:
-                    shapes.append(_vrect(*self.picks[pre + b + '_unc'], color, 0.25))
+                    annotations.append(bound_label(self.picks[pre + b], b.upper() + (str(cir) if cir > 1 else '')))
+                    if pre + b + '_unc' in self.picks:
+                        shapes += whisker_shapes(self.df, self.picks[pre + b], self.picks[pre + b + '_unc'])
+        # accepted structure ranges: CIR ranges only outlined, HCS / CME / PR in the B panels,
+        # on top of everything else
+        for name, ranges in _struct_ranges(self.picks).items():
+            for rng in ranges:
+                if name == 'CIR':
+                    shapes.append(_vbox(*rng))
+                else:
+                    on_top += struct_shapes(name, rng)
 
         # not-yet-accepted selection / suggestion
         self._current_suggestion = None
@@ -393,19 +408,17 @@ class CIRSelector:
                 if self._current_suggestion is not None:
                     shapes.append(_vline(self._current_suggestion, color, dash='dash'))
         elif kind == 'range':
-            if st.struct:
-                color = STRUCT_COLOR[st.struct]
-            else:
-                color = BOUND_COLOR[st.bound] if st.bound else 'royalblue'
             if self.pending is not None:
-                shapes.append(_vrect(*self.pending, color, 0.35))
+                on_top += self._range_shapes(st, self.pending)
             elif st.unc:                       # suggestion: previous and next data point
                 self._current_suggestion = self._neighbour_range(
                     self.picks[_prefix(st.cir) + st.bound])
-                shapes.append(_vrect(*self._current_suggestion, color, 0.25, outline=True))
+                on_top += self._range_shapes(st, self._current_suggestion, outline=True)
+        shapes += on_top
 
         with self.fig.batch_update():
             self.fig.layout.shapes = tuple(shapes)
+            self.fig.layout.annotations = tuple(annotations)
             if not light:                              # only needed on a step change
                 self.fig.layout.dragmode = 'select' if kind == 'range' else 'zoom'
                 self.fig.layout.selectdirection = 'h'
@@ -418,7 +431,7 @@ class CIRSelector:
             return
         head = f'<b>Step {self.step + 1}/{len(self.steps)}:</b> {st.text}'
         if kind == 'question':
-            self.label.value = (head + ' Press <b>HCS+</b>, <b>CME+</b> or <b>CIR+</b> once for '
+            self.label.value = (head + ' Press <b>CIR+</b>, <b>HCS+</b>, <b>CME+</b> or <b>PR+</b> once for '
                                 'each such structure (the number is the count, \u2212 removes '
                                 'one; 0 = none), then press <b>Accept</b>.')
             self.btn_accept.disabled = False
@@ -551,7 +564,7 @@ class CIRSelector:
 
         CIR.attrs['bounds'] = {b: p[pre + b] for b, *_ in BOUNDS}   # exact boundaries
         ranges = _struct_ranges(p)
-        for name in ('HCS', 'CME'):          # k inside the k-th range you gave, 0 elsewhere
+        for name in B_STRUCTS:               # k inside the k-th range you gave, 0 elsewhere
             CIR[name] = 0
             for k, (t0, t1) in enumerate(ranges.get(name, []), start=1):
                 CIR.loc[t0:t1, name] = k
@@ -576,17 +589,23 @@ class CIRSelector:
         self.btn_accept.disabled = True
         self.btn_save.layout.display = self.btn_nosave.layout.display = ''
         kind = self.event['event_type']
-        others = self.event_filename.split('_')[2] if kind == 'complex' else ''
+        others = self._tag(counts) if kind == 'complex' else ''
         self.label.value = (f'<b>Done.</b> {n_cirs} CIR(s), {kind} event'
                             + (f' (other structures: {others})' if others else '') + '. '
                             f'<b>Save this result?</b> It would be written to '
                             f'<code>{html.escape(os.path.join(self.save_dir, self.event_filename))}</code>')
         bounds = [{b: p[pre + b] for b, *_ in BOUNDS} for pre in prefixes]
         shown = {**self.structures, 'CIR': [r for r in self.cir_ranges if r]}
-        self.fig = plot_identified(self.df, bounds, shown, widget=True)
+        unc = [{b: p[pre + b + '_unc'] for b, *_ in BOUNDS} for pre in prefixes]
+        self.fig = plot_identified(self.df, bounds, shown, unc, widget=True)
         self._render()
 
     # ---------- saving ----------
+    @staticmethod
+    def _tag(counts):
+        return '+'.join((str(counts[n]) if counts[n] > 1 else '') + n
+                        for n in STRUCT_ORDER if counts[n])
+
     def _event_record(self):
         """The labelled timestamps (no data) and the file name they are saved under."""
         p = self.picks
@@ -637,11 +656,10 @@ class CIRSelector:
         if others:
             record['structures'] = others
 
-        tag = '+'.join((str(counts[n]) if counts[n] > 1 else '') + n
-                       for n in STRUCT_ORDER if counts[n])
+        tag = self._tag(counts)
         clean = lambda x: re.sub(r'[^\w.+\-]+', '-', x).strip('-')
         span = f"{min(stamps):%Y-%m-%d}---{max(stamps):%Y-%m-%d}"
-        filename = '_'.join(x for x in (clean(name), kind, clean(tag), span) if x) + '.json'
+        filename = '_'.join(x for x in (span, clean(name), kind, clean(tag)) if x) + '.json'   # date first
         return record, filename
 
     def save(self, folder=None):

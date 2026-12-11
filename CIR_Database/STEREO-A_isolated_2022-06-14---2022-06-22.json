@@ -1,0 +1,18 @@
+{
+  "spacecraft": "STEREO-A",
+  "spacecraft_id": 4,
+  "event_type": "isolated",
+  "other_structures": {},
+  "interval": {"start": "2022-06-07T06:01:47.107400", "end": "2022-06-29T15:13:59.008300"},
+  "CIRs": [
+    {
+      "name": "CIR 1",
+      "boundaries": {
+        "forward_wave": {"time": "2022-06-14T19:24:00", "uncertainty_start": "2022-06-14T19:18:00", "uncertainty_end": "2022-06-14T19:30:00"},
+        "stream_interface": {"time": "2022-06-14T21:54:00", "uncertainty_start": "2022-06-14T21:48:00", "uncertainty_end": "2022-06-14T22:00:00"},
+        "back_wave": {"time": "2022-06-15T02:36:00", "uncertainty_start": "2022-06-15T02:30:00", "uncertainty_end": "2022-06-15T02:42:00"},
+        "trailing_edge": {"time": "2022-06-22T13:48:00", "uncertainty_start": "2022-06-22T13:42:00", "uncertainty_end": "2022-06-22T13:54:00"}
+      }
+    }
+  ]
+}

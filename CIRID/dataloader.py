@@ -31,7 +31,7 @@ def load(spacecraft, timerange, cadence=None, save=False):
         if not local_path:
             local_path = get_file_path(spacecraft, current, PRIMARY_BASE)
             try:
-                download_from_github(spacecraft, current, local_path)
+                download_from_github(spacecraft, current, local_path, save=save)
             except FileNotFoundError as e:
                 print(f"[Warning] Skipping {current.strftime('%Y-%m')}: {e}")
                 current = increment_month(current)

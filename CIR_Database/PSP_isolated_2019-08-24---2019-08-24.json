@@ -1,0 +1,18 @@
+{
+  "spacecraft": "PSP",
+  "spacecraft_id": 1,
+  "event_type": "isolated",
+  "other_structures": {},
+  "interval": {"start": "2019-08-23T21:01:48.985800", "end": "2019-08-25T05:17:17.228800"},
+  "CIRs": [
+    {
+      "name": "CIR 1",
+      "boundaries": {
+        "forward_wave": {"time": "2019-08-24T03:00:00", "uncertainty_start": "2019-08-24T02:54:00", "uncertainty_end": "2019-08-24T03:06:00"},
+        "stream_interface": {"time": "2019-08-24T06:36:00", "uncertainty_start": "2019-08-24T06:30:00", "uncertainty_end": "2019-08-24T06:42:00"},
+        "back_wave": {"time": "2019-08-24T08:24:00", "uncertainty_start": "2019-08-24T08:18:00", "uncertainty_end": "2019-08-24T08:30:00"},
+        "trailing_edge": {"time": "2019-08-24T23:12:00", "uncertainty_start": "2019-08-24T23:06:00", "uncertainty_end": "2019-08-24T23:18:00"}
+      }
+    }
+  ]
+}
