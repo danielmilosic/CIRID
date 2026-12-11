@@ -8,7 +8,7 @@ PRIMARY_BASE = Path(r'./reduced_data')
 SECONDARY_BASE = Path(r'/home/dmilosic2/python_workspaces/DRaD/DRaD/reduced_data')
 GITHUB_BASE = "https://raw.githubusercontent.com/danielmilosic/DRaD/master/reduced_data"
 
-def load(spacecraft, timerange, cadence=None):
+def load(spacecraft, timerange, cadence=None, save=False):
     """
     Load spacecraft data between timerange. Tries local (secondary, primary), then GitHub.
     
@@ -122,7 +122,7 @@ def get_github_url(spacecraft, date):
     filename = f"{spacecraft}_data{year}-{month}.parquet"
     return f"{GITHUB_BASE}/{spacecraft}/{filename}"
 
-def download_from_github(spacecraft, date, dest_path):
+def download_from_github(spacecraft, date, dest_path, save):
     url = get_github_url(spacecraft, date)
     print(f"[Info] Attempting download from {url}")
     response = requests.get(url)
@@ -130,8 +130,9 @@ def download_from_github(spacecraft, date, dest_path):
     if response.status_code != 200:
         raise FileNotFoundError(f"GitHub file not available ({response.status_code})")
 
-    dest_path.parent.mkdir(parents=True, exist_ok=True)
-    with open(dest_path, 'wb') as f:
-        f.write(response.content)
+    if save:
+        dest_path.parent.mkdir(parents=True, exist_ok=True)
+        with open(dest_path, 'wb') as f:
+            f.write(response.content)
 
-    print(f"[Success] Saved to {dest_path}")
+        print(f"[Success] Saved to {dest_path}")

@@ -1,33 +1,51 @@
 """
-Plotly rewrite of the CIR identification tool, for use in a Jupyter notebook.
+CIR_detector_plotly.py -- interactive CIR identification in a Jupyter notebook (plotly).
 
-Requirements:  pip install plotly ipywidgets anywidget pandas pyarrow
+Needs: pip install plotly ipywidgets anywidget pandas
+Files that belong together:  CIR_plotting.py (figures), CIR_events.py (save / load / plot saved
+events), CIR_detector_plotly.py (this file: the interactive tool).
 
-Usage in a notebook:
-    from cir_plotly import CIRSelector
+    from CIR_detector_plotly import CIRSelector
     sel = CIRSelector(spacecraft_df)
     sel.show()
-    # ... click / drag in the figure ...
-    CIR = sel.CIR            # available once the last step is done
-    sel.CIRs                 # all CIRs: the main one first, then any additional CIRs
-    sel.structures           # {'HCS': [(t0, t1), ...], 'CME': [...], 'CIR': [...]}
-    save_to_CIR_data_base(CIR)
+    # ... click / drag in the figure; at the end you are asked whether to save ...
+
+    sel.CIR / sel.CIRs       the CIR DataFrame(s)
+    sel.structures           {'HCS': [(t0, t1), ...], 'CME': [...]}
+    sel.cir_ranges           time range given for each CIR (only if other structures exist)
+    sel.save()               write the labelled timestamps to CIR_Database/*.json
 """
 import functools
-from collections import namedtuple
 import html
+import os
+import re
 import traceback
+from collections import namedtuple
 
 import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
-from plotly.subplots import make_subplots
 import ipywidgets as widgets
 from IPython.display import display
 
+try:                                  # inside the CIRID package
+    from .CIR_plotting import (N_PANELS, BOUNDS, BOUND_COLOR, STRUCT_ORDER, STRUCT_LABEL,
+                               STRUCT_COLOR, build_figure, plot_identified, plot_identified_CIR,
+                               _vline, _vrect, _to_ts)
+    from .CIR_events import (save_event, save_to_CIR_data_base, load_event, load_event_data,
+                             plot_event, events_to_dataframe, load_CIR, _BOUND_ORDER, _BOUND_NAMES)
+except ImportError:                   # the three files in one folder
+    from CIR_plotting import (N_PANELS, BOUNDS, BOUND_COLOR, STRUCT_ORDER, STRUCT_LABEL,
+                              STRUCT_COLOR, build_figure, plot_identified, plot_identified_CIR,
+                              _vline, _vrect, _to_ts)
+    from CIR_events import (save_event, save_to_CIR_data_base, load_event, load_event_data,
+                            plot_event, events_to_dataframe, load_CIR, _BOUND_ORDER, _BOUND_NAMES)
+
+from CIRID.utils import spacecraft_ID
+
+
 # --------------------------------------------------------------------------
-# 1. Automatic suggestions (same logic as before, minus debug prints and
-#    in-place mutation of the input)
+# 1. Automatic suggestions
 # --------------------------------------------------------------------------
 def _first_calm_window(index, ok, cand, window):
     """First label t in `cand` for which (t, t+window] is non-empty and `ok` is True
@@ -92,51 +110,8 @@ def suggest(spacecraft_df, si=None, fw=None, bw=None, te=None):
 
 
 # --------------------------------------------------------------------------
-# 2. Figure construction
+# 2. Steps
 # --------------------------------------------------------------------------
-N_PANELS = 7
-MARKERS_WEBGL = True   # click-pickers and B markers drawn with WebGL (keeps the DOM light);
-                       # set False if clicking does nothing / markers are missing
-USE_WEBGL = False   # set True for very long series (>~100k points) once everything works
-
-
-def _ms(index):
-    """DatetimeIndex -> float ms since epoch (plotly date axes accept this; much
-    lighter to send and parse than strings)."""
-    return index.values.astype('datetime64[ms]').astype('int64').astype('float64')
-
-
-def _to_ts(v):
-    """Plotly gives back either a number (ms) or a date string."""
-    if isinstance(v, (int, float, np.number)):
-        return pd.to_datetime(float(v), unit='ms')
-    return pd.to_datetime(v)
-
-
-def _scatter(gl=None, **kw):
-    kw.setdefault('hoverinfo', 'skip')       # data traces take no part in hover/select
-    use_gl = USE_WEBGL if gl is None else gl
-    return (go.Scattergl if use_gl else go.Scatter)(**kw)
-
-PICK_COLS = ['V', 'N', 'P', 'T', 'B', 'B_R', 'S_P']   # column used by the invisible
-                                                        # "picker" trace in each panel
-
-# key, label, line colour, Interface code
-BOUNDS = [
-    ('si', 'Stream Interface', 'black', 2),
-    ('fw', 'Forward Wave', 'red', 1),
-    ('bw', 'Back Wave', 'red', 3),
-    ('te', 'Trailing Edge', 'orange', 4),
-]
-BOUND_COLOR = {k: c for k, _, c, _ in BOUNDS}
-
-# Other structures that can be marked with a time range
-STRUCT_ORDER = ['HCS', 'CME', 'CIR']
-STRUCT_LABEL = {'HCS': 'Heliospheric Current Sheet (HCS)',
-                'CME': 'Coronal Mass Ejection (CME)',
-                'CIR': 'other CIR'}
-STRUCT_COLOR = {'HCS': 'purple', 'CME': 'teal', 'CIR': 'steelblue'}
-
 MAX_PER_STRUCT = 9
 
 Step = namedtuple('Step', 'key kind text bound unc cir struct', defaults=(None, False, 1, None))
@@ -148,10 +123,11 @@ def _prefix(cir):
 
 
 def _struct_ranges(picks):
-    """{'HCS': [(t0, t1), ...], 'CME': [...], 'CIR': [...]} from the accepted picks."""
+    """{'HCS': [(t0, t1), ...], 'CME': [...], 'CIR': [...]} from the accepted picks.
+    ('CIR_0' is the range of the first CIR, 'CIR_1', 'CIR_2', ... those of the others.)"""
     out = {}
     for name in STRUCT_ORDER:
-        rs = [picks[f'{name}_{i}'] for i in range(1, MAX_PER_STRUCT + 1) if f'{name}_{i}' in picks]
+        rs = [picks[f'{name}_{i}'] for i in range(0, MAX_PER_STRUCT + 1) if f'{name}_{i}' in picks]
         if rs:
             out[name] = rs
     return out
@@ -167,76 +143,6 @@ def _cir_steps(cir, two):
         steps.append(Step(pre + b + '_unc', 'range',
                           f'Drag an uncertainty range for the <b>{label}</b>{tag}', b, True, cir))
     return steps
-
-
-def build_figure(df, pickers=True, title=None, max_points=6000, max_pickers=10000):
-    """The 7-panel stack of plots. `pickers=True` adds one invisible marker trace per
-    panel, which is what receives click / box-select events."""
-    fig = make_subplots(rows=N_PANELS, cols=1, shared_xaxes=True,
-                        vertical_spacing=0.015)
-    # thin the drawn data for speed (selections still snap to the full-resolution index)
-    full_df = df
-    df = full_df.iloc[::max(1, len(full_df) // max_points)]
-    x = _ms(df.index)
-    line = lambda c: dict(color=c, width=1)
-
-    for row, (col, ylabel) in enumerate(
-            [('V', 'V [km/s]'), ('N', 'N [cm⁻³]'), ('P', 'P [nPa]'), ('T', 'T [K]')], start=1):
-        fig.add_trace(_scatter(x=x, y=df[col], mode='lines', line=line('black'),
-                                   name=col, showlegend=False), row=row, col=1)
-        fig.update_yaxes(title_text=ylabel, row=row, col=1)
-
-    # |B| coloured by polarity
-    positive = df['POL'] > 0
-    for mask, color, name in [(positive, 'tab:red', 'B (+)'), (~positive, 'tab:blue', 'B (−)')]:
-        fig.add_trace(_scatter(
-            gl=MARKERS_WEBGL, x=x[mask.to_numpy()], y=df['B'][mask], mode='markers',
-            marker=dict(size=3, color={'tab:red': '#d62728', 'tab:blue': '#1f77b4'}[color]),
-            name=name), row=5, col=1)
-    fig.update_yaxes(title_text='B [nT]', row=5, col=1)
-
-    # B components
-    for col, color in [('B_R', 'red'), ('B_T', 'green'), ('B_N', 'blue')]:
-        fig.add_trace(_scatter(x=x, y=df[col], mode='lines', line=line(color),
-                                   name=col), row=6, col=1)
-    fig.update_yaxes(title_text='B [nT]', row=6, col=1)
-
-    # Plasma-beta-like S_p with the shaded 2.69–4 band
-    fig.add_trace(_scatter(x=x, y=df['S_P'], mode='lines', line=line('black'),
-                               name='S_p', showlegend=False), row=7, col=1)
-    fig.add_hrect(y0=2.69, y1=4, fillcolor='grey', opacity=0.5, line_width=0,
-                  row=7, col=1)
-    fig.update_yaxes(title_text='S_p [eV cm²]', row=7, col=1)
-
-    if pickers:
-        pdf = full_df.iloc[::max(1, len(full_df) // max_pickers)]
-        px_ = _ms(pdf.index)
-        for row, col in enumerate(PICK_COLS, start=1):
-            fig.add_trace(_scatter(
-                gl=MARKERS_WEBGL, x=px_, y=pdf[col], mode='markers',
-                marker=dict(size=8, opacity=0),
-                hoverinfo='x', showlegend=False, name=f'picker_{col}'),
-                row=row, col=1)
-
-    fig.update_layout(
-        height=1000, margin=dict(l=70, r=20, t=40, b=40),
-        template='simple_white', hovermode='x',
-        legend=dict(orientation='h', y=1.03),
-        title=title)
-    fig.update_xaxes(type='date', range=[str(df.index[0]), str(df.index[-1])])
-    return fig
-
-
-def _vline(t, color, dash='solid', width=2):
-    return dict(type='line', xref='x', yref='paper', x0=str(t), x1=str(t),
-                y0=0, y1=1, line=dict(color=color, width=width, dash=dash))
-
-
-def _vrect(t0, t1, color, opacity, outline=False):
-    line = dict(color=color, width=2, dash='dash') if outline else dict(width=0)
-    return dict(type='rect', xref='x', yref='paper', x0=str(t0), x1=str(t1),
-                y0=0, y1=1, fillcolor=color, opacity=opacity,
-                line=line, layer='below')
 
 
 def _safe(method):
@@ -259,20 +165,25 @@ class CIRSelector:
 
     Flow
       1. interval      drag a box around the time interval of interest
-      2. structures    "Is there another structure?"  Set how many HCS, CME and CIR there
-                       are (0 = none; several of each are allowed) and press Accept
-      3. for every structure, one by one: drag its time range
-      4. SI, FW, BW, TE of the main CIR (point + uncertainty range each)
-      5. the same SI/FW/BW/TE steps for each additional CIR; its suggestions are
-         computed inside the time range you gave for it
+      2. structures    "Is there another structure?"  Press HCS+ / CME+ / CIR+ once per
+                       structure (the number shows the count; none is fine) and press Accept
+      3. if there is any other structure: drag the time range of the first CIR, then
+         of every other structure, one by one
+      4. SI, FW, BW, TE of the first CIR (point + uncertainty range each)
+      5. the same SI/FW/BW/TE steps for each additional CIR; the suggestions of every CIR
+         are computed inside the time range you gave for it
+      6. "Save this result?"  ->  writes the labelled timestamps to a JSON file
 
     Point steps:  click (nearest sample is taken), then press 'Accept'. 'Accept' without
                   clicking takes the dashed automatic suggestion.
     Range steps:  drag a horizontal box in any panel, then press 'Accept'.
+    Uncertainty ranges: the dashed suggestion is the previous and next data point around
+                  the boundary; 'Accept' without dragging takes it.
     Nothing is committed until 'Accept' is pressed.
 
-    Results: .CIR (main), .CIRs (list of all CIRs), .CIR2 (second CIR or None),
-             .structures ({'HCS': [(t0, t1), ...], 'CME': [...], 'CIR': [...]})
+    Results: .CIR (first CIR), .CIRs (list of all CIRs), .CIR2 (second CIR or None),
+             .structures ({'HCS': [(t0, t1), ...], 'CME': [...]}), .cir_ranges,
+             .event (the record that gets saved), .event_filename
     """
 
     INITIAL_STEPS = [
@@ -280,7 +191,7 @@ class CIRSelector:
         Step('structures', 'question', 'Is there <b>another structure</b>?'),
     ]
 
-    def __init__(self, spacecraft_df, duplicates='first'):
+    def __init__(self, spacecraft_df, duplicates='first', save_dir='CIR_Database'):
         """`duplicates`: what to do with rows that share a timestamp -- 'first' / 'last'
         keep one of them, 'mean' averages the numeric columns. (The tool needs a unique,
         sorted time index.)"""
@@ -296,9 +207,11 @@ class CIRSelector:
             print(f'CIRSelector: {n_dup} rows with duplicate timestamps were merged '
                   f"(duplicates='{duplicates}'); the results are based on the de-duplicated data.")
         self.full = df
+        self.save_dir = save_dir
         self.CIR = self.CIR2 = None
         self.CIRs = []
-        self.structures = {}
+        self.structures, self.cir_ranges = {}, []
+        self.event = self.event_filename = None
         self._build_ui()
         self._restart()
 
@@ -306,13 +219,28 @@ class CIRSelector:
     def _build_ui(self):
         self.label = widgets.HTML()
         self.btn_accept = widgets.Button(description='Accept', icon='check', button_style='success')
-        self.counters = {n: widgets.BoundedIntText(value=0, min=0, max=MAX_PER_STRUCT,
-                                                   description=n,
-                                                   layout=widgets.Layout(width='100px'))
-                         for n in STRUCT_ORDER}
-        for w in self.counters.values():
-            w.style.description_width = '38px'
-            w.layout.display = 'none'
+        # one "HCS+  2  -" group per structure type: '+' adds one, the number is the count
+        self.counts = {n: 0 for n in STRUCT_ORDER}
+        self.count_labels, self.groups = {}, {}
+        for n in STRUCT_ORDER:
+            add = widgets.Button(description=f'{n}+', tooltip=f'Add one {STRUCT_LABEL[n]}',
+                                 layout=widgets.Layout(width='70px'))
+            add.style.button_color = STRUCT_COLOR[n]
+            add.style.text_color = 'white'
+            sub = widgets.Button(description='\u2212', tooltip=f'Remove one {n}',
+                                 layout=widgets.Layout(width='32px'))
+            lab = widgets.HTML('<b>0</b>', layout=widgets.Layout(width='26px'))
+            add.on_click(lambda _, n=n: self._bump(n, +1))
+            sub.on_click(lambda _, n=n: self._bump(n, -1))
+            self.count_labels[n] = lab
+            g = widgets.HBox([add, lab, sub], layout=widgets.Layout(align_items='center'))
+            g.layout.display = 'none'
+            self.groups[n] = g
+        self.btn_save = widgets.Button(description='Save result', icon='save', button_style='primary')
+        self.btn_nosave = widgets.Button(description="Don't save")
+        self.btn_save.layout.display = self.btn_nosave.layout.display = 'none'
+        self.btn_save.on_click(lambda _: self._save_clicked())
+        self.btn_nosave.on_click(lambda _: self._nosave_clicked())
         self.btn_undo = widgets.Button(description='Undo', icon='undo')
         self.btn_restart = widgets.Button(description='Restart', icon='refresh')
         self.btn_accept.on_click(lambda _: self._accept())
@@ -324,9 +252,19 @@ class CIRSelector:
         display(self.box)
 
     def _render(self):
-        buttons = widgets.HBox([self.btn_accept, *self.counters.values(),
+        buttons = widgets.HBox([self.btn_accept, *self.groups.values(), self.btn_save, self.btn_nosave,
                                 self.btn_undo, self.btn_restart])
         self.box.children = (self.label, buttons, self.fig)
+
+    def _set_count(self, name, n):
+        self.counts[name] = max(0, min(MAX_PER_STRUCT, n))
+        self.count_labels[name].value = f'<b>{self.counts[name]}</b>'
+
+    @_safe
+    def _bump(self, name, delta):
+        st = self._cur()
+        if st is not None and st.kind == 'question':
+            self._set_count(name, self.counts[name] + delta)
 
     # ---------- state ----------
     @_safe
@@ -339,9 +277,10 @@ class CIRSelector:
         self._sug_cache = {}
         self.CIR = self.CIR2 = None
         self.CIRs = []
-        self.structures = {}
-        for w in self.counters.values():
-            w.value = 0
+        self.structures, self.cir_ranges = {}, []
+        self.event = self.event_filename = None
+        for n in STRUCT_ORDER:
+            self._set_count(n, 0)
         self._make_figure()
         self._draw()
         self._render()
@@ -358,7 +297,8 @@ class CIRSelector:
         self.pending = None
         self.CIR = self.CIR2 = None
         self.CIRs = []
-        self.structures = {}
+        self.structures, self.cir_ranges = {}, []
+        self.event = self.event_filename = None
         st = self.steps[self.step]
         self.picks.pop(st.key, None)
         if st.kind == 'question':
@@ -384,10 +324,16 @@ class CIRSelector:
         return self.df.index[i]
 
     # ---------- suggestions ----------
+    def _neighbour_range(self, t):
+        """The data point before and the data point after `t`."""
+        idx = self.df.index
+        i = idx.get_indexer([pd.Timestamp(t)], method='nearest')[0]
+        return idx[max(i - 1, 0)], idx[min(i + 1, len(idx) - 1)]
+
     def _cir_df(self, cir):
-        """Data used for suggestions: the whole interval for CIR 1, the user-given
-        time range for the other CIR."""
-        rng = self.picks.get(f'CIR_{cir - 1}') if cir >= 2 else None
+        """Data used for suggestions: the time range you gave for that CIR (if any),
+        otherwise the whole interval."""
+        rng = self.picks.get(f'CIR_{cir - 1}')
         if rng:
             t0, t1 = rng
             sub = self.df.loc[t0:t1]
@@ -398,7 +344,7 @@ class CIRSelector:
     def _suggestions(self, cir):
         pre = _prefix(cir)
         key = (cir, tuple(self.picks.get(pre + b) for b, *_ in BOUNDS),
-               self.picks.get(f'CIR_{cir - 1}') if cir >= 2 else None,
+               self.picks.get(f'CIR_{cir - 1}'),
                self.df.index[0], self.df.index[-1])
         if key not in self._sug_cache:
             self._sug_cache[key] = self._compute_suggestions(cir)
@@ -418,8 +364,9 @@ class CIRSelector:
     def _draw(self, light=False):
         st = self._cur()
         kind = st.kind if st else None
-        for w in self.counters.values():
-            w.layout.display = '' if kind == 'question' else 'none'
+        self.btn_save.layout.display = self.btn_nosave.layout.display = 'none'
+        for g in self.groups.values():
+            g.layout.display = '' if kind == 'question' else 'none'
         shapes = []
 
         # accepted structure ranges
@@ -445,12 +392,17 @@ class CIRSelector:
                 self._current_suggestion = self._suggestions(st.cir).get(st.bound)
                 if self._current_suggestion is not None:
                     shapes.append(_vline(self._current_suggestion, color, dash='dash'))
-        elif kind == 'range' and self.pending is not None:
+        elif kind == 'range':
             if st.struct:
                 color = STRUCT_COLOR[st.struct]
             else:
                 color = BOUND_COLOR[st.bound] if st.bound else 'royalblue'
-            shapes.append(_vrect(*self.pending, color, 0.35))
+            if self.pending is not None:
+                shapes.append(_vrect(*self.pending, color, 0.35))
+            elif st.unc:                       # suggestion: previous and next data point
+                self._current_suggestion = self._neighbour_range(
+                    self.picks[_prefix(st.cir) + st.bound])
+                shapes.append(_vrect(*self._current_suggestion, color, 0.25, outline=True))
 
         with self.fig.batch_update():
             self.fig.layout.shapes = tuple(shapes)
@@ -466,8 +418,9 @@ class CIRSelector:
             return
         head = f'<b>Step {self.step + 1}/{len(self.steps)}:</b> {st.text}'
         if kind == 'question':
-            self.label.value = (head + ' Set how many of each there are (HCS, CME, CIR; '
-                                '0 = none), then press <b>Accept</b>.')
+            self.label.value = (head + ' Press <b>HCS+</b>, <b>CME+</b> or <b>CIR+</b> once for '
+                                'each such structure (the number is the count, \u2212 removes '
+                                'one; 0 = none), then press <b>Accept</b>.')
             self.btn_accept.disabled = False
         elif kind == 'point':
             text = head + '.'
@@ -484,10 +437,13 @@ class CIRSelector:
             text = head + '.'
             if self.pending is not None:
                 text += ' Press <b>Accept</b> to confirm, or drag again to change.'
+            elif self._current_suggestion is not None:
+                text += (' Drag a box to choose, or press <b>Accept</b> to use the dashed '
+                         'suggestion (previous and next data point).')
             else:
                 text += ' Drag a box, then press <b>Accept</b>.'
             self.label.value = text
-            self.btn_accept.disabled = self.pending is None
+            self.btn_accept.disabled = self.pending is None and self._current_suggestion is None
 
     # ---------- event handlers (these only set a pending selection) ----------
     @_safe
@@ -518,16 +474,22 @@ class CIRSelector:
             return
 
         if st.kind == 'question':
-            counts = {n: int(self.counters[n].value) for n in STRUCT_ORDER}
+            counts = dict(self.counts)
             self.picks[st.key] = counts
-            new = []
-            for n in STRUCT_ORDER:
-                for i in range(1, counts[n] + 1):
-                    num = f' ({i}/{counts[n]})' if counts[n] > 1 else ''
-                    new.append(Step(f'{n}_{i}', 'range',
-                                    f'Drag the time range of the <b>{STRUCT_LABEL[n]}</b>{num}',
-                                    struct=n))
             n_cirs = 1 + counts['CIR']
+            new = []
+            if sum(counts.values()) > 0:         # first the time range of the first CIR ...
+                who = 'CIR 1' if n_cirs > 1 else 'CIR'
+                new.append(Step('CIR_0', 'range', f'Drag the time range of the <b>{who}</b>',
+                                struct='CIR'))
+            for n in STRUCT_ORDER:               # ... then all other structures
+                for i in range(1, counts[n] + 1):
+                    if n == 'CIR':
+                        what = f'CIR {i + 1}'
+                    else:
+                        what = STRUCT_LABEL[n] + (f' ({i}/{counts[n]})' if counts[n] > 1 else '')
+                    new.append(Step(f'{n}_{i}', 'range',
+                                    f'Drag the time range of the <b>{what}</b>', struct=n))
             for k in range(1, n_cirs + 1):
                 new += _cir_steps(k, n_cirs > 1)
             self.steps = self.steps[:self.step + 1] + new
@@ -541,9 +503,10 @@ class CIRSelector:
             self._advance()
 
         elif st.kind == 'range':
-            if self.pending is None:
+            rng = self.pending if self.pending is not None else self._current_suggestion
+            if rng is None:
                 return
-            t0, t1 = self.pending
+            t0, t1 = rng
             if st.key == 'interval':
                 sub = self.full.loc[t0:t1]
                 if len(sub) < 10:
@@ -596,97 +559,107 @@ class CIRSelector:
 
     def _finalize(self):
         p = self.picks
-        n_cirs = 1 + p.get('structures', {}).get('CIR', 0)
+        counts = p.get('structures', {n: 0 for n in STRUCT_ORDER})
+        n_cirs = 1 + counts['CIR']
         prefixes = [_prefix(k) for k in range(1, n_cirs + 1)]
 
-        self.structures = _struct_ranges(p)
+        ranges = _struct_ranges(p)
+        self.cir_ranges = [p.get(f'CIR_{k}') for k in range(n_cirs)]
+        self.structures = {n: r for n, r in ranges.items() if n != 'CIR'}     # HCS / CME
         self.CIRs = [self._build_cir(pre) for pre in prefixes]
         self.CIR = self.CIRs[0]
         self.CIR2 = self.CIRs[1] if n_cirs > 1 else None
+        self.event, self.event_filename = self._event_record()
 
-        for w in self.counters.values():
-            w.layout.display = 'none'
+        for g in self.groups.values():
+            g.layout.display = 'none'
         self.btn_accept.disabled = True
-        self.label.value = ('<b>Done.</b> Results: <code>selector.CIR</code>'
-                            + (f', <code>selector.CIRs</code> ({n_cirs} CIRs)' if n_cirs > 1 else '')
-                            + ', <code>selector.structures</code>.')
+        self.btn_save.layout.display = self.btn_nosave.layout.display = ''
+        kind = self.event['event_type']
+        others = self.event_filename.split('_')[2] if kind == 'complex' else ''
+        self.label.value = (f'<b>Done.</b> {n_cirs} CIR(s), {kind} event'
+                            + (f' (other structures: {others})' if others else '') + '. '
+                            f'<b>Save this result?</b> It would be written to '
+                            f'<code>{html.escape(os.path.join(self.save_dir, self.event_filename))}</code>')
         bounds = [{b: p[pre + b] for b, *_ in BOUNDS} for pre in prefixes]
-        self.fig = plot_identified(self.df, bounds, self.structures)
+        shown = {**self.structures, 'CIR': [r for r in self.cir_ranges if r]}
+        self.fig = plot_identified(self.df, bounds, shown, widget=True)
         self._render()
 
+    # ---------- saving ----------
+    def _event_record(self):
+        """The labelled timestamps (no data) and the file name they are saved under."""
+        p = self.picks
+        counts = p.get('structures', {n: 0 for n in STRUCT_ORDER})
+        n_cirs = 1 + counts['CIR']
+        stamps = []                                   # every timestamp of the event itself
 
-# --------------------------------------------------------------------------
-# 4. Plot of the final result
-# --------------------------------------------------------------------------
-def plot_identified(df, cir_bounds, structures=None, show=False, html_path=None):
-    """`cir_bounds`: list of {'fw','si','bw','te'} timestamps, one per CIR.
-    `structures`: {'HCS'|'CME'|'CIR': [(t0, t1), ...]}."""
-    fig = go.FigureWidget(build_figure(df, pickers=False))
+        def ts(t, track=True):
+            t = pd.Timestamp(t)
+            if track:
+                stamps.append(t)
+            return t.isoformat()
 
-    shapes = [_vrect(*rng, STRUCT_COLOR[name], 0.25)
-              for name, rngs in (structures or {}).items() for rng in rngs]
-    for bd in cir_bounds:
-        fw, si, bw, te = bd['fw'], bd['si'], bd['bw'], bd['te']
-        shapes += [_vrect(fw, si, 'orange', 0.35), _vrect(si, bw, 'red', 0.35),
-                   _vrect(bw, te, 'grey', 0.35)]
-        shapes += [_vline(fw, 'red'), _vline(si, 'black'), _vline(bw, 'red'), _vline(te, 'orange')]
-    fig.layout.shapes = tuple(shapes)
-    fig.layout.dragmode = 'zoom'
+        def rng(r, track=True):
+            return {'start': ts(r[0], track), 'end': ts(r[1], track)}
 
-    if html_path:
-        fig.write_html(html_path)          # or fig.write_image('CIR.png') with kaleido
-    if show:
-        fig.show()
-    return fig
+        cirs = []
+        for k in range(1, n_cirs + 1):
+            pre = _prefix(k)
+            c = {'name': f'CIR {k}'}
+            if p.get(f'CIR_{k - 1}'):
+                c['time_range'] = rng(p[f'CIR_{k - 1}'])
+            c['boundaries'] = {}
+            for b in _BOUND_ORDER:
+                u0, u1 = p[pre + b + '_unc']
+                c['boundaries'][_BOUND_NAMES[b]] = {'time': ts(p[pre + b]),
+                                                    'uncertainty_start': ts(u0),
+                                                    'uncertainty_end': ts(u1)}
+            cirs.append(c)
+        others = {n: [rng(r) for r in rs] for n, rs in _struct_ranges(p).items() if n != 'CIR'}
+
+        sid = None
+        if 'Spacecraft_ID' in self.df:
+            try:
+                sid = int(self.df['Spacecraft_ID'].iloc[0])
+            except (TypeError, ValueError):
+                pass
+        try:
+            name = str(spacecraft_ID(self.df))
+        except Exception:
+            name = f'SC{sid}' if sid is not None else 'unknown'
+
+        kind = 'complex' if sum(counts.values()) else 'isolated'
+        record = {'spacecraft': name, 'spacecraft_id': sid, 'event_type': kind,
+                  'other_structures': {n: counts[n] for n in STRUCT_ORDER if counts[n]},
+                  'interval': rng(p['interval'], track=False),
+                  'CIRs': cirs}
+        if others:
+            record['structures'] = others
+
+        tag = '+'.join((str(counts[n]) if counts[n] > 1 else '') + n
+                       for n in STRUCT_ORDER if counts[n])
+        clean = lambda x: re.sub(r'[^\w.+\-]+', '-', x).strip('-')
+        span = f"{min(stamps):%Y-%m-%d}---{max(stamps):%Y-%m-%d}"
+        filename = '_'.join(x for x in (clean(name), kind, clean(tag), span) if x) + '.json'
+        return record, filename
+
+    def save(self, folder=None):
+        """Write the result to `folder` (default: save_dir) and return the path."""
+        if self.event is None:
+            raise RuntimeError('Nothing to save yet: finish all steps first.')
+        return save_event(self.event, self.event_filename, folder or self.save_dir)
+
+    @_safe
+    def _save_clicked(self):
+        path = self.save()
+        self.btn_save.layout.display = self.btn_nosave.layout.display = 'none'
+        self.label.value = f'<b>Saved</b> to <code>{html.escape(path)}</code>.'
+
+    @_safe
+    def _nosave_clicked(self):
+        self.btn_save.layout.display = self.btn_nosave.layout.display = 'none'
+        self.label.value = ('<b>Not saved.</b> You can still call <code>selector.save()</code> '
+                            'later.')
 
 
-def plot_identified_CIR(CIR, bounds=None, structures=None, show=False, html_path=None):
-    """Plot a single CIR DataFrame (e.g. one loaded from the database)."""
-    if bounds is None:
-        bounds = CIR.attrs.get('bounds')          # kept by CIRSelector (not saved in parquet)
-    if bounds is None:                            # otherwise recover from the Interface column
-        bounds = {}
-        for k, _, _, code in BOUNDS:
-            hit = CIR.index[CIR['Interface'] == code]
-            if len(hit) == 0:
-                raise ValueError(f"boundary '{k}' (Interface == {code}) not found; pass bounds=... "
-                                 "(two boundaries on the same timestamp share one Interface value)")
-            bounds[k] = hit[0]
-    if structures is None:  # recover from the 0/1 flag columns
-        structures = {}
-        for name in ('HCS', 'CME'):
-            if name in CIR:
-                for k in sorted(set(CIR[name].unique()) - {0}):
-                    idx = CIR.index[CIR[name] == k]
-                    structures.setdefault(name, []).append((idx[0], idx[-1]))
-    return plot_identified(CIR, [bounds], structures, show=show, html_path=html_path)
-
-
-# --------------------------------------------------------------------------
-# 5. Database helpers (unchanged)
-# --------------------------------------------------------------------------
-from CIRID.utils import spacecraft_ID
-
-
-def save_to_CIR_data_base(CIR):
-    spacecraft = spacecraft_ID(CIR)
-    day1 = CIR.index[0].strftime('%Y-%m-%d')
-    lastday = CIR.index[-1].strftime('%Y-%m-%d')
-    name = spacecraft + day1 + '---' + lastday
-    CIR.to_parquet('CIR_Database/' + name + '.parquet')
-
-
-def load_CIR(month, concat=False):
-    from CIRID import filefinder
-
-    root_dir = 'CIR_Database'
-    files = filefinder.find_parquet_files(root_dir, month)
-    if isinstance(files, str):
-        files = [files]
-
-    CIR = []
-    for f in files:
-        print(f)
-        CIR.append(pd.read_parquet(f))
-
-    return pd.concat(CIR) if concat else CIR
