@@ -167,15 +167,37 @@ def linear(event_list, padding='12h', loader=None, reverse_axis=True, panel_heig
     total = panel_height * n + 110
     gap = min(80 / total, 0.9 / (n - 1)) if n > 1 else 0.0
     titles = [_name(e, _bounds(e)) for e in events]
-    fig = make_subplots(rows=n, cols=1, subplot_titles=titles, vertical_spacing=gap,
+    fig = make_subplots(rows=n, cols=1, shared_xaxes=True, subplot_titles=titles,
+                        vertical_spacing=gap,
                         specs=[[{'secondary_y': True}] for _ in range(n)])
 
-    for i, e in enumerate(events, start=1):
-        bounds = _bounds(e)
+    # Keep each event on the same Carrington-longitude branch.  Unwrap first
+    # (so crossings remain continuous), then shift by whole rotations so its
+    # first sample lies in [0, 360).  This also works for values already above
+    # 360 degrees and for events spanning more than one rotation.
+    event_data = []
+    global_lo, global_hi = np.inf, -np.inf
+    for e in events:
         data = load_event_data(e, padding=padding, loader=loader)
-        data = data[data['CARR_LON'].notna()]
-        lon = pd.Series(_unwrap_lon(data['CARR_LON'].to_numpy()), index=data.index)
+        data = data[data['CARR_LON'].notna()].copy()
+        lon_values = _unwrap_lon(data['CARR_LON'].to_numpy())
+        if len(lon_values):
+            lon_values -= 360 * np.floor(lon_values[0] / 360)
+            global_lo = min(global_lo, np.nanmin(lon_values))
+            global_hi = max(global_hi, np.nanmax(lon_values))
+        event_data.append((data, pd.Series(lon_values, index=data.index)))
 
+    # One common tick grid and range for every panel.
+    if np.isfinite(global_lo) and np.isfinite(global_hi):
+        step = _nice_step(global_hi - global_lo)
+        tickvals = np.arange(np.ceil(global_lo / step) * step,
+                             global_hi + 1e-9, step)
+        x_range = [global_hi, global_lo] if reverse_axis else [global_lo, global_hi]
+    else:
+        tickvals, x_range = np.array([]), None
+
+    for i, (e, (data, lon)) in enumerate(zip(events, event_data), start=1):
+        bounds = _bounds(e)
         fig.add_trace(go.Scatter(x=lon, y=data['V'], mode='lines', name='V',
                                  line=dict(color='black', width=1), showlegend=False,
                                  hovertemplate='%{x:.1f}\u00b0: %{y:.0f} km/s<extra></extra>'),
@@ -193,17 +215,20 @@ def linear(event_list, padding='12h', loader=None, reverse_axis=True, panel_heig
                               line_width=0, layer='below', row=i, col=1)
 
         lo, hi = lon.min(), lon.max()
-        step = _nice_step(hi - lo)
-        vals = np.arange(np.ceil(lo / step) * step, hi + 1e-9, step)
-        fig.update_xaxes(row=i, col=1, tickmode='array', tickvals=vals.tolist(),
-                         ticktext=[f'{v % 360:g}\u00b0' for v in vals],
-                         autorange='reversed' if reverse_axis else True,
-                         title_text='Carrington longitude')
-        for edge in np.arange(np.ceil(lo / 360) * 360, hi + 1e-9, 360):   # 360 / 0 crossing
-            fig.add_vline(x=edge, line=dict(color='gray', width=1, dash='dot'), row=i, col=1)
+        for edge in np.arange(np.ceil(lo / 360) * 360, hi + 1e-9, 360):
+            fig.add_vline(x=edge, line=dict(color='gray', width=1, dash='dot'),
+                          row=i, col=1)
         fig.update_yaxes(row=i, col=1, secondary_y=False, title_text='V [km/s]')
         fig.update_yaxes(row=i, col=1, secondary_y=True, title_text='N [cm\u207b\u00b3]',
                          title_font_color='blue', tickfont_color='blue', showgrid=False)
+
+    # Shared x-axis: identical limits and modulo-360 tick labels in every row.
+    for i in range(1, n + 1):
+        fig.update_xaxes(row=i, col=1, range=x_range, tickmode='array',
+                         tickvals=tickvals.tolist(),
+                         ticktext=[f'{v % 360:g}\u00b0' for v in tickvals],
+                         title_text='Carrington longitude' if i == n else None,
+                         showticklabels=(i == n))
 
     for region, color in REGION_COLOR.items():             # legend for the shades
         fig.add_trace(go.Scatter(x=[None], y=[None], mode='markers', name=REGION_LABEL[region],
